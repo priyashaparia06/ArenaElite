@@ -5,8 +5,68 @@ require('dotenv').config();
 
 const app = express();
 
-app.use(cors());
+const allowedOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins.length
+      ? (origin, cb) => {
+          if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+          return cb(new Error('Not allowed by CORS'));
+        }
+      : true,
+    credentials: true,
+  })
+);
 app.use(express.json());
+
+// Cache Mongoose connection across serverless invocations
+let cachedPromise = global._mongoosePromise;
+async function connectDB() {
+  if (mongoose.connection.readyState === 1) return mongoose.connection;
+  if (!cachedPromise) {
+    const uri = process.env.MONGO_URI;
+    if (!uri) throw new Error('MONGO_URI is not configured');
+    cachedPromise = mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 10000,
+    });
+    global._mongoosePromise = cachedPromise;
+  }
+  await cachedPromise;
+
+  // Optional one-time seeding only when explicitly enabled
+  if (process.env.AUTO_SEED === 'true' && !global._seededOnce) {
+    global._seededOnce = true;
+    try {
+      const seedDatabase = require('./seed');
+      const User = require('./models/User');
+      const userCount = await User.countDocuments();
+      if (userCount === 0) {
+        console.log('Empty database detected. Auto-seeding...');
+        await seedDatabase();
+      }
+    } catch (e) {
+      console.warn('Auto-seed check failed:', e.message);
+    }
+  }
+
+  return mongoose.connection;
+}
+
+// Ensure DB is ready before hitting API/public routes
+app.use(async (req, res, next) => {
+  if (req.path === '/api/health') return next();
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error('MongoDB connection error:', err.message);
+    res.status(500).json({ message: 'Database connection failed' });
+  }
+});
 
 // API Routes
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -41,29 +101,29 @@ app.get('/api/public/venues', async (req, res) => {
 });
 
 // Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'Arena Elite Backend', timestamp: new Date() });
+app.get('/api/health', async (req, res) => {
+  let dbState = mongoose.connection.readyState;
+  try {
+    await connectDB();
+    dbState = mongoose.connection.readyState;
+  } catch (_) {}
+  res.json({
+    status: 'ok',
+    service: 'Arena Elite Backend',
+    dbConnected: dbState === 1,
+    timestamp: new Date(),
+  });
 });
 
-const PORT = process.env.PORT || 5000;
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/arenaelite';
+// Local development server only
+if (!process.env.VERCEL) {
+  const PORT = process.env.PORT || 5000;
+  connectDB()
+    .then(() => {
+      console.log('MongoDB Connected via Mongoose');
+      app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    })
+    .catch((err) => console.error('MongoDB connection error:', err));
+}
 
-const seedDatabase = require('./seed');
-const User = require('./models/User');
-
-mongoose
-  .connect(MONGO_URI)
-  .then(async () => {
-    console.log('MongoDB Connected via Mongoose');
-    try {
-      const userCount = await User.countDocuments();
-      if (userCount === 0) {
-        console.log('Empty database detected. Auto-seeding default admin and data...');
-        await seedDatabase();
-      }
-    } catch (e) {
-      console.warn('Auto-seed check failed:', e.message);
-    }
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-  })
-  .catch((err) => console.error('MongoDB connection error:', err));
+module.exports = app;
