@@ -17,6 +17,18 @@ export default function OrganizerDashboard() {
 
   // Create Tournament Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createModalError, setCreateModalError] = useState('');
+  const [conflictPopup, setConflictPopup] = useState(null);
+
+  // Edit Tournament Dates Modal State
+  const [editDatesTournament, setEditDatesTournament] = useState(null);
+  const [editDatesForm, setEditDatesForm] = useState({
+    startDate: '',
+    endDate: '',
+    registrationDeadline: '',
+  });
+  const [editDatesError, setEditDatesError] = useState('');
+  const [savingDates, setSavingDates] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -187,12 +199,13 @@ export default function OrganizerDashboard() {
     e.preventDefault();
     try {
       setError('');
+      setCreateModalError('');
       if (!formData.venueId) {
-        setError('Please select a verified ground or choose "Other" to enter a custom venue name');
+        setCreateModalError('Please select a verified ground or choose "Other" to enter a custom venue name');
         return;
       }
       if (formData.venueId === 'OTHER' && !formData.venueName.trim()) {
-        setError('Please enter the custom venue name');
+        setCreateModalError('Please enter the custom venue name');
         return;
       }
 
@@ -209,6 +222,7 @@ export default function OrganizerDashboard() {
 
       setSuccess(`Tournament "${formData.title}" published successfully!`);
       setShowCreateModal(false);
+      setCreateModalError('');
       setFormData({
         title: '',
         description: '',
@@ -225,7 +239,55 @@ export default function OrganizerDashboard() {
       });
       fetchData();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create tournament');
+      const msg = err.response?.data?.message || 'Failed to create tournament';
+      setCreateModalError(msg);
+      if (err.response?.status === 409) {
+        setConflictPopup({
+          message: msg,
+          conflict: err.response?.data?.conflict || null,
+        });
+      }
+    }
+  };
+
+  const toDateInputValue = (dateVal) => {
+    if (!dateVal) return '';
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toISOString().split('T')[0];
+  };
+
+  const openEditDatesModal = (t) => {
+    setEditDatesTournament(t);
+    setEditDatesForm({
+      startDate: toDateInputValue(t.startDate),
+      endDate: toDateInputValue(t.endDate),
+      registrationDeadline: toDateInputValue(t.registrationDeadline),
+    });
+    setEditDatesError('');
+  };
+
+  const handleUpdateTournamentDates = async (e) => {
+    e.preventDefault();
+    if (!editDatesTournament) return;
+    try {
+      setSavingDates(true);
+      setEditDatesError('');
+      await API.put(`/tournaments/${editDatesTournament._id}/dates`, editDatesForm);
+      setSuccess(`Updated dates for "${editDatesTournament.title}" successfully!`);
+      setEditDatesTournament(null);
+      fetchData();
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to update tournament dates';
+      setEditDatesError(msg);
+      if (err.response?.status === 409) {
+        setConflictPopup({
+          message: msg,
+          conflict: err.response?.data?.conflict || null,
+        });
+      }
+    } finally {
+      setSavingDates(false);
     }
   };
 
@@ -556,7 +618,22 @@ export default function OrganizerDashboard() {
 
                 <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <span style={{ color: '#64748b', fontSize: '12px' }}>{t.registeredTeams?.length || 0} teams applied</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      onClick={() => openEditDatesModal(t)}
+                      style={{
+                        background: '#ffffff',
+                        color: '#475569',
+                        border: '1px solid #cbd5e1',
+                        padding: '8px 12px',
+                        borderRadius: 6,
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      📅 Edit Dates
+                    </button>
                     <button
                       onClick={() => openMatchesModal(t)}
                       style={{
@@ -769,6 +846,22 @@ export default function OrganizerDashboard() {
             <h3 style={{ fontSize: '19px', fontWeight: 'bold', color: '#0f172a', marginBottom: 16 }}>
               🏆 Launch New Sports Tournament
             </h3>
+            {createModalError && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  marginBottom: 14,
+                }}
+              >
+                ⚠️ {createModalError}
+              </div>
+            )}
             <form onSubmit={handleCreateTournament} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>Tournament Title</label>
@@ -1354,6 +1447,167 @@ export default function OrganizerDashboard() {
         onConfirm={handleConfirmByeStrategy}
         loading={loadingMatches}
       />
+
+      {/* EDIT TOURNAMENT DATES MODAL */}
+      {editDatesTournament && (
+        <div className="modal-overlay" style={{ zIndex: 1200 }}>
+          <div className="modal-content" style={{ maxWidth: '520px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
+              <div>
+                <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                  📅 Edit Tournament Dates
+                </h3>
+                <p style={{ color: '#0284c7', fontSize: '13px', fontWeight: 600, margin: '4px 0 0 0' }}>
+                  {editDatesTournament.title} ({editDatesTournament.sportCategory}) • 📍 {editDatesTournament.venueName}
+                </p>
+              </div>
+              <button
+                onClick={() => setEditDatesTournament(null)}
+                style={{ background: 'none', border: 'none', fontSize: '20px', color: '#94a3b8', cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {editDatesError && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  marginBottom: 14,
+                }}
+              >
+                ⚠️ {editDatesError}
+              </div>
+            )}
+
+            <form onSubmit={handleUpdateTournamentDates} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                  Start Date {editDatesForm.startDate && <span style={{ color: '#0284c7', fontWeight: 'normal' }}>({formatDate(editDatesForm.startDate)})</span>}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editDatesForm.startDate}
+                  onChange={(e) => setEditDatesForm({ ...editDatesForm, startDate: e.target.value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                  End Date {editDatesForm.endDate && <span style={{ color: '#0284c7', fontWeight: 'normal' }}>({formatDate(editDatesForm.endDate)})</span>}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editDatesForm.endDate}
+                  onChange={(e) => setEditDatesForm({ ...editDatesForm, endDate: e.target.value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                  Registration Deadline {editDatesForm.registrationDeadline && <span style={{ color: '#0284c7', fontWeight: 'normal' }}>({formatDate(editDatesForm.registrationDeadline)})</span>}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editDatesForm.registrationDeadline}
+                  onChange={(e) => setEditDatesForm({ ...editDatesForm, registrationDeadline: e.target.value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setEditDatesTournament(null)}
+                  style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '9px 18px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDates}
+                  style={{ background: '#0284c7', color: '#ffffff', border: 'none', padding: '9px 20px', borderRadius: 6, fontWeight: 700, cursor: savingDates ? 'not-allowed' : 'pointer' }}
+                >
+                  {savingDates ? 'Saving...' : 'Save Updated Dates'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* GROUND BOOKING CONFLICT POPUP */}
+      {conflictPopup && (
+        <div className="modal-overlay" style={{ zIndex: 1450, backgroundColor: 'rgba(15, 23, 42, 0.72)' }}>
+          <div
+            className="modal-content"
+            style={{
+              maxWidth: '460px',
+              background: '#ffffff',
+              borderRadius: 12,
+              padding: '24px 26px',
+              border: '2px solid #fca5a5',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <span style={{ fontSize: '26px' }}>⚠️</span>
+              <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#b91c1c', margin: 0 }}>
+                Ground Is Already Booked
+              </h3>
+            </div>
+            <p style={{ color: '#334155', fontSize: '14px', lineHeight: 1.5, margin: '0 0 14px 0' }}>
+              {conflictPopup.message}
+            </p>
+            {conflictPopup.conflict && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: 8,
+                  padding: '12px 14px',
+                  fontSize: '13px',
+                  color: '#7f1d1d',
+                  marginBottom: 18,
+                  lineHeight: 1.5,
+                }}
+              >
+                <div><strong>Existing Tournament:</strong> {conflictPopup.conflict.title}</div>
+                <div><strong>Sport:</strong> {conflictPopup.conflict.sportCategory}</div>
+                <div><strong>Ground:</strong> {conflictPopup.conflict.venueName} ({conflictPopup.conflict.district})</div>
+                <div><strong>Booked Dates:</strong> {conflictPopup.conflict.formattedStartDate} – {conflictPopup.conflict.formattedEndDate}</div>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setConflictPopup(null)}
+                style={{
+                  background: '#dc2626',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '10px 20px',
+                  borderRadius: 6,
+                  fontWeight: 700,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                📅 Change Tournament Date
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

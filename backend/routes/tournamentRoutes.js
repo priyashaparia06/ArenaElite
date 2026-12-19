@@ -11,6 +11,7 @@ const {
   getTournaments,
   getTournamentById,
   updateTournamentStatus,
+  updateTournamentDates,
   createFieldScorer,
   getOrganizerScorers,
 } = require('../controllers/tournamentController');
@@ -30,6 +31,7 @@ router.get('/captain/my-applications', authorizeRoles('CAPTAIN'), getMyApplicati
 router.post('/', authorizeRoles('ORGANIZER'), createTournament);
 router.get('/organizer/my-tournaments', authorizeRoles('ORGANIZER'), getMyOrganizedTournaments);
 router.put('/:id/status', authorizeRoles('ORGANIZER', 'ADMIN'), updateTournamentStatus);
+router.put('/:id/dates', authorizeRoles('ORGANIZER', 'ADMIN'), updateTournamentDates);
 router.get('/:id/registrations', authorizeRoles('ORGANIZER', 'ADMIN'), getTournamentRegistrations);
 router.put('/:id/registrations/:teamId', authorizeRoles('ORGANIZER', 'ADMIN'), updateTeamRegistrationStatus);
 router.post('/organizer/scorers', authorizeRoles('ORGANIZER', 'ADMIN'), createFieldScorer);

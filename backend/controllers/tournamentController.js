@@ -5,6 +5,55 @@ const SportCategory = require('../models/SportCategory');
 const User = require('../models/User');
 const { formatDate, formatDateTime } = require('../utils/dateFormatter');
 
+// Helper: Escape special regex characters for safe case-insensitive matching
+const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Helper: Detect if another non-cancelled tournament already booked the same ground, same sport, and overlapping dates
+const findGroundBookingConflict = async ({
+  sportCategory,
+  venueId,
+  venueName,
+  district,
+  startDate,
+  endDate,
+  excludeTournamentId = null,
+}) => {
+  const reqStart = new Date(startDate);
+  reqStart.setUTCHours(0, 0, 0, 0);
+  const reqEnd = new Date(endDate);
+  reqEnd.setUTCHours(23, 59, 59, 999);
+
+  const groundOrConditions = [];
+  if (venueId && venueId !== 'OTHER') {
+    groundOrConditions.push({ venueId });
+  }
+  if (venueName && venueName.trim()) {
+    const nameMatch = {
+      venueName: new RegExp(`^${escapeRegex(venueName.trim())}$`, 'i'),
+    };
+    if (district && district.trim()) {
+      nameMatch.district = new RegExp(`^${escapeRegex(district.trim())}$`, 'i');
+    }
+    groundOrConditions.push(nameMatch);
+  }
+
+  if (groundOrConditions.length === 0) return null;
+
+  const query = {
+    status: { $ne: 'CANCELLED' },
+    sportCategory: String(sportCategory).toUpperCase().trim(),
+    startDate: { $lte: reqEnd },
+    endDate: { $gte: reqStart },
+    $or: groundOrConditions,
+  };
+
+  if (excludeTournamentId) {
+    query._id = { $ne: excludeTournamentId };
+  }
+
+  return Tournament.findOne(query).populate('organizerId', 'name organizationName');
+};
+
 // ================= ORGANIZER ENDPOINTS ================= //
 
 // @desc Create a new tournament
@@ -40,6 +89,32 @@ exports.createTournament = async (req, res) => {
 
     if (new Date(startDate) > new Date(endDate)) {
       return res.status(400).json({ message: 'Start date cannot be after end date' });
+    }
+
+    // Check ground booking conflict: same sport + same ground + overlapping dates
+    const conflict = await findGroundBookingConflict({
+      sportCategory,
+      venueId,
+      venueName,
+      district,
+      startDate,
+      endDate,
+    });
+
+    if (conflict) {
+      return res.status(409).json({
+        message: 'Ground is already booked for this sport on the selected dates. Please change the date of the tournament.',
+        conflict: {
+          tournamentId: conflict._id,
+          title: conflict.title,
+          sportCategory: conflict.sportCategory,
+          venueName: conflict.venueName,
+          district: conflict.district,
+          formattedStartDate: formatDate(conflict.startDate),
+          formattedEndDate: formatDate(conflict.endDate),
+          organizerName: conflict.organizerId?.organizationName || conflict.organizerId?.name || 'Another Organizer',
+        },
+      });
     }
 
     const tournament = await Tournament.create({
@@ -586,5 +661,71 @@ exports.getOrganizerScorers = async (req, res) => {
     res.json(scorers);
   } catch (err) {
     res.status(500).json({ message: 'Failed to fetch field scorers', error: err.message });
+  }
+};
+
+// @desc Update tournament dates (startDate, endDate, registrationDeadline) with ground booking conflict validation
+// @route PUT /api/tournaments/:id/dates
+exports.updateTournamentDates = async (req, res) => {
+  try {
+    const tournament = await Tournament.findById(req.params.id);
+    if (!tournament) {
+      return res.status(404).json({ message: 'Tournament not found' });
+    }
+
+    if (tournament.organizerId.toString() !== req.user.id && req.user.role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Not authorized to edit dates for this tournament' });
+    }
+
+    const { startDate, endDate, registrationDeadline } = req.body;
+    const nextStart = startDate || tournament.startDate;
+    const nextEnd = endDate || tournament.endDate;
+    const nextDeadline = registrationDeadline || tournament.registrationDeadline;
+
+    if (new Date(nextDeadline) > new Date(nextStart)) {
+      return res.status(400).json({ message: 'Registration deadline cannot be after the tournament start date' });
+    }
+
+    if (new Date(nextStart) > new Date(nextEnd)) {
+      return res.status(400).json({ message: 'Start date cannot be after end date' });
+    }
+
+    const conflict = await findGroundBookingConflict({
+      sportCategory: tournament.sportCategory,
+      venueId: tournament.venueId,
+      venueName: tournament.venueName,
+      district: tournament.district,
+      startDate: nextStart,
+      endDate: nextEnd,
+      excludeTournamentId: tournament._id,
+    });
+
+    if (conflict) {
+      return res.status(409).json({
+        message: 'Ground is already booked for this sport on the selected dates. Please change the date of the tournament.',
+        conflict: {
+          tournamentId: conflict._id,
+          title: conflict.title,
+          sportCategory: conflict.sportCategory,
+          venueName: conflict.venueName,
+          district: conflict.district,
+          formattedStartDate: formatDate(conflict.startDate),
+          formattedEndDate: formatDate(conflict.endDate),
+          organizerName: conflict.organizerId?.organizationName || conflict.organizerId?.name || 'Another Organizer',
+        },
+      });
+    }
+
+    tournament.startDate = nextStart;
+    tournament.endDate = nextEnd;
+    tournament.registrationDeadline = nextDeadline;
+    await tournament.save();
+
+    res.json({
+      message: 'Tournament dates updated successfully',
+      tournament,
+    });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to update tournament dates', error: err.message });
   }
 };
