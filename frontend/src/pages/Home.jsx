@@ -111,7 +111,7 @@ export default function Home() {
 
     // Direct Real-time Score Push Stream via Server-Sent Events (SSE)
     // Directly pushes live ball-by-ball score updates without refreshing the page!
-    const baseURL = (API.defaults.baseURL || 'http://localhost:5000/api').replace(/\/+$/, '');
+    const baseURL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
     const sseUrl = `${baseURL}/matches/live-stream`;
     const eventSource = new EventSource(sseUrl);
 
