@@ -111,8 +111,8 @@ export default function Home() {
 
     // Direct Real-time Score Push Stream via Server-Sent Events (SSE)
     // Directly pushes live ball-by-ball score updates without refreshing the page!
-    const baseURL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
-    const sseUrl = `${baseURL}/matches/live-stream`;
+    const apiBase = (API.defaults.baseURL || 'http://localhost:5000/api').replace(/\/+$/, '');
+    const sseUrl = `${apiBase}/matches/live-stream`;
     const eventSource = new EventSource(sseUrl);
 
     eventSource.addEventListener('score_update', (event) => {
@@ -135,8 +135,12 @@ export default function Home() {
       }
     });
 
-    // Gentle fallback background sync (every 60 seconds) only as a network backup
-    const fallbackSync = setInterval(() => fetchMatches(false), 60000);
+    // Silent background sync every 5s when SSE isn't active (e.g. serverless hosting), or 60s when SSE is open
+    const fallbackSync = setInterval(() => {
+      if (eventSource.readyState !== EventSource.OPEN || import.meta.env.PROD) {
+        fetchMatches(false);
+      }
+    }, 5000);
 
     return () => {
       eventSource.close();
