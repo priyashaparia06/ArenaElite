@@ -48,11 +48,18 @@ async function connectDB() {
     global._seededOnce = true;
     try {
       const seedDatabase = require('./seed');
+      const setupAllSports = require('./setup_all_sports_matches');
       const User = require('./models/User');
+      const Match = require('./models/Match');
       const userCount = await User.countDocuments();
       if (userCount === 0) {
         console.log('Empty database detected. Auto-seeding...');
         await seedDatabase();
+      }
+      const matchCount = await Match.countDocuments();
+      if (matchCount === 0) {
+        console.log('No matches detected. Auto-seeding multi-sport live matches...');
+        await setupAllSports();
       }
     } catch (e) {
       console.warn('Auto-seed check failed:', e.message);

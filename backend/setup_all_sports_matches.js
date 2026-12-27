@@ -12,8 +12,10 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/arenaelite
 
 async function setupAllSports() {
   try {
-    await mongoose.connect(MONGO_URI);
-    console.log('Connected to MongoDB for multi-sport setup...');
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(MONGO_URI);
+      console.log('Connected to MongoDB for multi-sport setup...');
+    }
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash('Scorer@123456', salt);
@@ -422,11 +424,20 @@ async function setupAllSports() {
 
     console.log('\n--- SUCCESS ---');
     console.log(`All 6 sport matches successfully created and assigned to ${scorer.email}`);
-    process.exit(0);
+    if (require.main === module) {
+      process.exit(0);
+    }
   } catch (err) {
     console.error('Failed to setup all sports matches:', err);
-    process.exit(1);
+    if (require.main === module) {
+      process.exit(1);
+    }
+    throw err;
   }
 }
 
-setupAllSports();
+if (require.main === module) {
+  setupAllSports();
+}
+
+module.exports = setupAllSports;
