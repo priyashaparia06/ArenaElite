@@ -35,7 +35,7 @@ export default function Home() {
     try {
       if (showLoading) setLoadingMatches(true);
       const res = await API.get('/matches/public/feed');
-      const data = res.data || [];
+      const data = Array.isArray(res.data) ? res.data : [];
       setMatches(data);
 
       // Keep open scorecard modal in sync with live score updates
@@ -98,7 +98,7 @@ export default function Home() {
     const fetchSports = async () => {
       try {
         const res = await API.get('/public/sports');
-        if (res.data && res.data.length > 0) {
+        if (Array.isArray(res.data) && res.data.length > 0) {
           setSportsList(res.data);
         }
       } catch (err) {
