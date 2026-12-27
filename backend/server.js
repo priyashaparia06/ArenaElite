@@ -28,11 +28,17 @@ let cachedPromise = global._mongoosePromise;
 async function connectDB() {
   if (mongoose.connection.readyState === 1) return mongoose.connection;
   if (!cachedPromise) {
-    const uri = process.env.MONGO_URI;
+    const uri = (process.env.MONGO_URI || '').trim();
     if (!uri) throw new Error('MONGO_URI is not configured');
-    cachedPromise = mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 10000,
-    });
+    cachedPromise = mongoose
+      .connect(uri, {
+        serverSelectionTimeoutMS: 10000,
+      })
+      .catch((err) => {
+        cachedPromise = null;
+        global._mongoosePromise = null;
+        throw err;
+      });
     global._mongoosePromise = cachedPromise;
   }
   await cachedPromise;
@@ -103,14 +109,18 @@ app.get('/api/public/venues', async (req, res) => {
 // Health check
 app.get('/api/health', async (req, res) => {
   let dbState = mongoose.connection.readyState;
+  let dbError = null;
   try {
     await connectDB();
     dbState = mongoose.connection.readyState;
-  } catch (_) {}
+  } catch (err) {
+    dbError = err.message;
+  }
   res.json({
     status: 'ok',
     service: 'Arena Elite Backend',
     dbConnected: dbState === 1,
+    ...(dbError ? { dbError } : {}),
     timestamp: new Date(),
   });
 });
